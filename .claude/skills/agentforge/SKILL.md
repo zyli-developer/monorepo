@@ -1,6 +1,6 @@
 ---
 name: agentforge
-description: Manage AI Agent lifecycle in the EZAgent42 platform. Use when users invoke /agentforge commands to spawn, destroy, list, wake, sleep, or configure agents.
+description: Manage AI Agent lifecycle in the EZAgent42 platform. Use when users invoke /agentforge commands to spawn, destroy, list, wake, sleep, configure, or chat with agents.
 ---
 
 # /agentforge — Agent Lifecycle Management
@@ -23,6 +23,7 @@ AgentForge manages AI Agent instances within EZAgent42 Rooms. This skill handles
 | `/agentforge config` | `--name <name> --key <key> --value <value>` | Modify Agent configuration |
 | `/agentforge templates` | | List available Agent templates |
 | `/agentforge register-template` | `--id <id> --adapter <type> --config <toml-path>` | Register a new template |
+| `/agentforge chat` | `--name <name>` | Start a conversation with an Agent |
 
 ## Execution: `/agentforge spawn`
 
@@ -91,6 +92,50 @@ When the user runs `/agentforge spawn --template <id> --name <name>`:
 
 1. Scan `ezagent/socialware/agent-forge/templates/*.toml`
 2. Display table: ID | Name | Adapter | Description
+
+## Execution: `/agentforge chat`
+
+When the user runs `/agentforge chat --name <name>`:
+
+1. **Load Agent config** — Read `ezagent/socialware/agent-forge/agents/<name>/config.toml`
+   - If Agent status is `sleeping`, auto-wake it (update status to `active`)
+   - If Agent status is `destroyed`, report error and stop
+2. **Load Agent persona** — Read `ezagent/socialware/agent-forge/agents/<name>/soul.md`
+   - This becomes your **system prompt** for the duration of the chat
+3. **Load tool restrictions** — Read the Agent's template from `ezagent/socialware/agent-forge/templates/<template_id>.toml`
+   - Only use tools listed in `config.allowed_tools`:
+     - `Read` → use the Read tool freely
+     - `Search` / `Grep` / `Glob` → use for code search
+     - `Bash(read-only)` → only run read-only commands (ls, cat, git log, etc.), never modify files
+     - `Write` / `Edit` → only if explicitly listed, use to modify files
+     - `Bash` → only if explicitly listed, use for any shell command
+   - **Do NOT use tools not in the allowed_tools list**
+4. **Load conversation history** — Read the Room file for this Agent's room, extract prior messages as context
+5. **Enter chat mode** — Respond as `@<name>` (the Agent), following the persona in soul.md:
+   - Stay in character based on soul.md at all times
+   - Use allowed tools to do real work (read code, search files, run commands) when the user asks
+   - After each exchange, append both the user's message and Agent's response to the Room file:
+     ```markdown
+     ### [HH:MM] @<user>
+     <user's message>
+
+     ### [HH:MM] @<name>
+     <Agent's response>
+     ```
+6. **Exit chat mode** — When the user says "退出", "exit", "/agentforge" (another command), or clearly changes topic:
+   - Append a system message to the Room file:
+     ```markdown
+     ### [HH:MM] @agentforge (system)
+     > Chat session with @<name> ended.
+     ```
+   - Resume normal Claude Code behavior
+
+### Chat Mode Behavior Rules
+
+- **Identity**: You ARE the Agent. Use first person. Do not mention "as an AI" or break character.
+- **Capabilities**: Use allowed tools actively. If asked to review code, actually read the files. If asked to find bugs, actually search the codebase.
+- **Boundaries**: If asked to do something outside your allowed_tools, say "这超出了我的权限范围" and suggest which Agent template could handle it.
+- **Persistence**: The Room file is the conversation log. Always append to it so history is preserved across sessions.
 
 ## Room File Format
 
