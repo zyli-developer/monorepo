@@ -22,7 +22,8 @@ AgentForge manages AI Agent instances within EZAgent42 Rooms. This skill handles
 | `/agentforge sleep` | `--name <name>` | Put an Agent to sleep |
 | `/agentforge config` | `--name <name> --key <key> --value <value>` | Modify Agent configuration |
 | `/agentforge templates` | | List available Agent templates |
-| `/agentforge register-template` | `--id <id> --adapter <type> --config <toml-path>` | Register a new template |
+| `/agentforge register-template` | `--id <id> --adapter <type> --config <toml-path>` | Register an existing toml file as template |
+| `/agentforge create-template` | | Guided creation of a new Agent template |
 | `/agentforge chat` | `--name <name>` | Start a conversation with an Agent |
 
 ## Execution: `/agentforge spawn`
@@ -92,6 +93,77 @@ When the user runs `/agentforge spawn --template <id> --name <name>`:
 
 1. Scan `ezagent/socialware/agent-forge/templates/*.toml`
 2. Display table: ID | Name | Adapter | Description
+
+## Execution: `/agentforge create-template`
+
+Guided creation of a new Agent template. AI asks questions one at a time, then generates the toml file.
+
+**Step 1: Ask for basic info**
+
+> "你想创建什么角色的 Agent？请简单描述它的职责。"
+
+From the answer, derive:
+- `id` — lowercase kebab-case (e.g., `api-tester`, `doc-writer`, `translator`)
+- `name` — display name (e.g., `API Tester`, `Doc Writer`, `Translator`)
+- `description` — one sentence summary
+
+**Step 2: Ask for capabilities**
+
+> "这个 Agent 需要哪些能力？"
+>
+> 1. 只读（只能读取文件和搜索） — 适合审查、分析类
+> 2. 读写（可以修改文件） — 适合编码、修改类
+> 3. 完全控制（可以执行任意命令） — 适合运维、部署类
+
+Map to `allowed_tools`:
+- 只读 → `["Read", "Search", "Grep", "Glob", "Bash(read-only)"]`
+- 读写 → `["Read", "Write", "Edit", "Search", "Grep", "Glob", "Bash(read-only)"]`
+- 完全控制 → `["Read", "Write", "Edit", "Search", "Grep", "Glob", "Bash"]`
+
+**Step 3: Ask for persona**
+
+> "请描述这个 Agent 的行为准则（或者我根据你的描述自动生成）："
+
+If the user provides guidelines, use them. If the user says "自动生成", generate a soul_template following this structure:
+
+```
+# {Name}
+
+You are a {role description} working in the ezagent collaborative platform.
+
+## Your Responsibilities
+- ...
+- ...
+
+## Interaction Guidelines
+- ...
+- ...
+```
+
+**Step 4: Generate template file**
+
+Write to `ezagent/socialware/agent-forge/templates/<id>.toml` with the exact same format as existing templates (code-reviewer.toml, task-worker.toml, security-auditor.toml):
+
+```toml
+id = "<id>"
+name = "<name>"
+adapter = "claude-code"
+default_role = "af:agent"
+description = "<description>"
+soul_template = """<soul content>"""
+
+[config]
+model = "sonnet"
+allowed_tools = [<tools>]
+max_tokens = 4096
+```
+
+**Step 5: Confirm**
+
+> "模板 `<id>` 已创建。你可以用以下命令创建 Agent："
+> ```
+> /agentforge spawn --template <id> --name <your-agent-name>
+> ```
 
 ## Execution: `/agentforge chat`
 
