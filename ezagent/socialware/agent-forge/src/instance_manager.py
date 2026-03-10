@@ -1,7 +1,13 @@
 from __future__ import annotations
 from datetime import datetime, timezone
 from pathlib import Path
-from agent_forge.src.models import AgentInstance, AgentStatus
+
+try:
+    import tomllib
+except ModuleNotFoundError:
+    import tomli as tomllib
+
+from agent_forge.src.models import AgentInstance, AgentStatus, AgentTemplate
 from agent_forge.src.lifecycle import AgentLifecycle
 from agent_forge.src.template_registry import TemplateRegistry
 
@@ -148,3 +154,53 @@ class InstanceManager:
         output_path = output_dir / f"{agent_name}.agent.toml"
         output_path.write_text(_to_toml(export_data), encoding="utf-8")
         return output_path
+
+    def import_agent(
+        self, file_path: Path, new_name: str | None = None
+    ) -> AgentInstance:
+        """Import an agent from a .agent.toml file."""
+        with open(file_path, "rb") as f:
+            data = tomllib.load(f)
+
+        agent_data = data["agent"]
+        template_data = data["template"]
+        agent_name = new_name or agent_data["name"]
+
+        if agent_name in self._instances:
+            raise ValueError(f"Agent '{agent_name}' already exists")
+
+        # Auto-register template if not present
+        template_id = agent_data["template_id"]
+        try:
+            self._registry.get(template_id)
+        except KeyError:
+            self._registry.register(AgentTemplate(
+                id=template_data["id"],
+                name=template_data["name"],
+                adapter=template_data["adapter"],
+                config=template_data.get("config", {}),
+                default_role=template_data.get("default_role", "af:agent"),
+                soul_template=template_data.get("soul_template", ""),
+                description=template_data.get("description", ""),
+            ))
+
+        now = datetime.now(timezone.utc).isoformat()
+        rooms_data = agent_data.get("rooms", {})
+        rooms = rooms_data.get("list", []) if isinstance(rooms_data, dict) else []
+
+        instance = AgentInstance(
+            agent_name=agent_name,
+            template_id=template_id,
+            status=AgentStatus.ACTIVE,
+            rooms=rooms,
+            config=dict(agent_data.get("config", {})),
+            limits=dict(agent_data.get("limits", {})),
+            lifecycle=dict(agent_data.get("lifecycle", {})),
+            created_at=now,
+            last_active_at=now,
+        )
+        lc = AgentLifecycle()
+        lc.spawn()
+        self._instances[agent_name] = instance
+        self._lifecycles[agent_name] = lc
+        return instance
