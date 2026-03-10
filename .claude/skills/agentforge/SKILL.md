@@ -25,6 +25,8 @@ AgentForge manages AI Agent instances within EZAgent42 Rooms. This skill handles
 | `/agentforge register-template` | `--id <id> --adapter <type> --config <toml-path>` | Register an existing toml file as template |
 | `/agentforge create-template` | | Guided creation of a new Agent template |
 | `/agentforge chat` | `--name <name>` | Start a conversation with an Agent |
+| `/agentforge export` | `--name <name> [--output <dir>]` | Export Agent as self-contained .agent.toml file |
+| `/agentforge import` | `<file> [--name <new_name>]` | Import Agent from .agent.toml file |
 
 ## Execution: `/agentforge spawn`
 
@@ -201,6 +203,87 @@ When the user runs `/agentforge chat --name <name>`:
      > Chat session with @<name> ended.
      ```
    - Resume normal Claude Code behavior
+
+## Execution: `/agentforge export`
+
+When the user runs `/agentforge export --name <name>`:
+
+1. **Verify agent exists** — Read `ezagent/socialware/agent-forge/agents/<name>/config.toml`
+   - If not found, report error and stop
+2. **Read agent soul** — Read `ezagent/socialware/agent-forge/agents/<name>/soul.md`
+3. **Read template** — Read `ezagent/socialware/agent-forge/templates/<template_id>.toml`
+4. **Generate export file** — Create `<name>.agent.toml` in project root (or `--output` dir):
+   ```toml
+   [export]
+   version = "1.0"
+   exported_at = "<ISO 8601 timestamp>"
+
+   [template]
+   id = "<template_id>"
+   name = "<template_name>"
+   adapter = "<adapter>"
+   default_role = "<role>"
+   description = "<description>"
+   soul_template = """<soul content>"""
+
+   [template.config]
+   model = "<model>"
+   allowed_tools = [<tools>]
+   max_tokens = <n>
+
+   [agent]
+   name = "<name>"
+   template_id = "<template_id>"
+
+   [agent.config]
+   model = "<model>"
+   allowed_tools = [<tools>]
+   max_tokens = <n>
+
+   [agent.limits]
+   max_concurrent = <n>
+   api_budget_daily = <n>
+
+   [agent.lifecycle]
+   auto_start = <bool>
+   idle_timeout = "<duration>"
+   auto_wake_on_mention = <bool>
+
+   [agent.rooms]
+   list = [<rooms>]
+
+   [soul]
+   content = """<soul.md content>"""
+   ```
+5. **Report success:**
+   > Agent `<name>` exported to `<name>.agent.toml`.
+   > Share this file — the recipient can import it with:
+   > ```
+   > /agentforge import <name>.agent.toml
+   > ```
+
+## Execution: `/agentforge import`
+
+When the user runs `/agentforge import <file> [--name <new_name>]`:
+
+1. **Read and parse** the `.agent.toml` file
+2. **Check version** — Verify `[export].version` is "1.0"
+3. **Handle template:**
+   - Check if `[template].id` exists in `ezagent/socialware/agent-forge/templates/`
+   - If not, create `templates/<template_id>.toml` from `[template]` section
+   - If yes, skip (use existing template)
+4. **Determine agent name** — Use `--name` if provided, otherwise `[agent].name`
+5. **Check for conflicts** — If `agents/<name>/` already exists and status is not "destroyed", report error:
+   > Agent `<name>` already exists. Use `--name <new_name>` to import with a different name.
+6. **Create agent instance:**
+   - Create `agents/<name>/config.toml` with status forced to `"active"`
+   - Create `agents/<name>/soul.md` from `[soul].content`
+7. **Handle rooms** — For each room in `[agent.rooms].list`:
+   - If `rooms/<room>.md` doesn't exist, create it with the standard Room header
+8. **Report success:**
+   > Agent `<name>` imported successfully (status: active).
+   > Template: `<template_id>` | Rooms: <rooms>
+   > Start chatting: `/agentforge chat --name <name>`
 
 ### Chat Mode Behavior Rules
 
