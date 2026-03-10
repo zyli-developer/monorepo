@@ -42,5 +42,13 @@ class AgentForge:
     def list_agents(self, status: AgentStatus | None = None) -> list[AgentInstance]:
         return self.instances.list(status)
 
+    def export_agent(self, agent_name: str, output_dir: Path | None = None) -> Path:
+        target = output_dir or self.base_dir
+        return self.instances.export_agent(agent_name, output_dir=target)
+
+    def import_agent(self, file_path: Path, new_name: str | None = None) -> AgentInstance:
+        self.guard.check_agent_limit(len(self.instances.list()))
+        return self.instances.import_agent(file_path, new_name=new_name)
+
     def set_role_matcher(self, rules: list[StaffingRule]) -> None:
         self._role_matcher = RoleMatcher(rules)
