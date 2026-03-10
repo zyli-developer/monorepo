@@ -6,6 +6,52 @@ from agent_forge.src.lifecycle import AgentLifecycle
 from agent_forge.src.template_registry import TemplateRegistry
 
 
+def _toml_value(v: object) -> str:
+    """Format a Python value as a TOML value."""
+    if isinstance(v, str):
+        if "\n" in v:
+            return f'"""\n{v}"""'
+        return f'"{v}"'
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, int):
+        return str(v)
+    if isinstance(v, float):
+        return str(v)
+    if isinstance(v, list):
+        items = ", ".join(_toml_value(i) for i in v)
+        return f"[{items}]"
+    return f'"{v}"'
+
+
+def _to_toml(data: dict, prefix: str = "") -> str:
+    """Serialize a nested dict to TOML string (simple subset)."""
+    lines: list[str] = []
+    scalars: dict = {}
+    tables: dict = {}
+
+    for k, v in data.items():
+        if isinstance(v, dict):
+            tables[k] = v
+        else:
+            scalars[k] = v
+
+    if prefix:
+        lines.append(f"[{prefix}]")
+
+    for k, v in scalars.items():
+        lines.append(f"{k} = {_toml_value(v)}")
+
+    if scalars and tables:
+        lines.append("")
+
+    for k, v in tables.items():
+        full_key = f"{prefix}.{k}" if prefix else k
+        lines.append(_to_toml(v, prefix=full_key))
+
+    return "\n".join(lines)
+
+
 class InstanceManager:
     def __init__(self, registry: TemplateRegistry, data_dir: Path | None = None):
         self._registry = registry
@@ -70,3 +116,35 @@ class InstanceManager:
         if agent_name not in self._instances:
             raise KeyError(f"Agent '{agent_name}' not found")
         return self._instances[agent_name]
+
+    def export_agent(self, agent_name: str, output_dir: Path) -> Path:
+        """Export an agent instance as a self-contained .agent.toml file."""
+        inst = self._get_or_raise(agent_name)
+        template = self._registry.get(inst.template_id)
+        now = datetime.now(timezone.utc).isoformat()
+
+        export_data = {
+            "export": {"version": "1.0", "exported_at": now},
+            "template": {
+                "id": template.id,
+                "name": template.name,
+                "adapter": template.adapter,
+                "default_role": template.default_role,
+                "description": template.description,
+                "soul_template": template.soul_template,
+                "config": dict(template.config),
+            },
+            "agent": {
+                "name": inst.agent_name,
+                "template_id": inst.template_id,
+                "config": dict(inst.config),
+                "limits": dict(inst.limits),
+                "lifecycle": dict(inst.lifecycle),
+                "rooms": {"list": list(inst.rooms)},
+            },
+            "soul": {"content": template.soul_template},
+        }
+
+        output_path = output_dir / f"{agent_name}.agent.toml"
+        output_path.write_text(_to_toml(export_data), encoding="utf-8")
+        return output_path
